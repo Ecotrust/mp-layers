@@ -1646,6 +1646,11 @@ class LayerInline(admin.TabularInline):
     verbose_name_plural = "Related layers"
     extra = 0
 
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "layer":
+            kwargs["queryset"] = Layer.all_objects.all()
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
 
 class AttributeInfoAdmin(VersionAdmin):
     def get_associated_attribute_info_layers(self, obj):
