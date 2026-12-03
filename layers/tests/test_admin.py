@@ -141,25 +141,28 @@ class AttributeInfoAdminCacheTest(TestCase):
         self.assertEqual(response.status_code, 200)
         formset = response.context["inline_admin_formsets"][0].formset
         prefix = formset.prefix
-        response = self.client.post(
-            change_url,
-            {
-                "display_name": attribute.display_name,
-                "field_name": attribute.field_name,
-                "field_label": attribute.field_label,
-                "order": attribute.order,
-                "precision": "",
-                "{}-TOTAL_FORMS".format(prefix): "1",
-                "{}-INITIAL_FORMS".format(prefix): "1",
-                "{}-MIN_NUM_FORMS".format(prefix): "0",
-                "{}-MAX_NUM_FORMS".format(prefix): "1000",
-                "{}-0-id".format(prefix): relationship.pk,
-                "{}-0-attributeinfo".format(prefix): attribute.pk,
-                "{}-0-layer".format(prefix): layer.pk,
-                "{}-0-DELETE".format(prefix): "on",
-                "_save": "Save",
-            },
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                change_url,
+                {
+                    "display_name": attribute.display_name,
+                    "field_name": attribute.field_name,
+                    "field_label": attribute.field_label,
+                    "order": attribute.order,
+                    "precision": "",
+                    "{}-TOTAL_FORMS".format(prefix): "1",
+                    "{}-INITIAL_FORMS".format(prefix): "1",
+                    "{}-MIN_NUM_FORMS".format(prefix): "0",
+                    "{}-MAX_NUM_FORMS".format(prefix): "1000",
+                    "{}-0-id".format(prefix): relationship.pk,
+                    "{}-0-attributeinfo".format(prefix): attribute.pk,
+                    "{}-0-layer".format(prefix): layer.pk,
+                    "{}-0-DELETE".format(prefix): "on",
+                    "_save": "Save",
+                },
+            )
+            # Simulate a concurrent request caching pre-commit relationships.
+            cache.set(cache_key, cached_details)
 
         self.assertEqual(response.status_code, 302)
         self.assertFalse(layer.attribute_fields.filter(pk=attribute.pk).exists())

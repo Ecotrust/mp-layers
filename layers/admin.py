@@ -1702,8 +1702,12 @@ class AttributeInfoAdmin(VersionAdmin):
         layer_ids.update(
             Layer.all_objects.filter(attribute_fields=obj).values_list("pk", flat=True)
         )
-        for layer in Layer.all_objects.filter(pk__in=layer_ids):
-            layer.resetCache()
+
+        def invalidate_cache():
+            for layer in Layer.all_objects.filter(pk__in=layer_ids):
+                layer.resetCache()
+
+        transaction.on_commit(invalidate_cache)
     
 
 admin.site.register(Theme, ThemeAdmin)
