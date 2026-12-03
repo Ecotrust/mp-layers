@@ -1667,6 +1667,9 @@ class LayerInline(admin.TabularInline):
 
 
 class AttributeInfoAdmin(VersionAdmin):
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("layer_set")
+
     def get_associated_attribute_info_layers(self, obj):
             associated_layers = [x.name for x in obj.layer_set.all()]
             layer_count = len(associated_layers)

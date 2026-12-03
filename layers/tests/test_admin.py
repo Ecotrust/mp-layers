@@ -7,7 +7,7 @@ from django.core.cache import cache
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
-from layers.admin import LayerAdmin
+from layers.admin import AttributeInfoAdmin, LayerAdmin
 from layers.models import AttributeInfo, Layer
 from layers.views import get_layer_details
 
@@ -64,6 +64,30 @@ class LayerAdminValuesMatchTest(TestCase):
 
     def test_str_mismatch_returns_false(self):
         self.assertFalse(self.admin.values_match("hello", "world"))
+
+
+@override_settings(SITE_ID=1)
+class AttributeInfoAdminQueryTest(TestCase):
+    def test_layer_column_uses_prefetched_layers(self):
+        layer = Layer.objects.create(name="Attribute layer", layer_type="WMS")
+        layer.site.add(Site.objects.get(pk=1))
+        attributes = [
+            AttributeInfo.objects.create(field_name="depth"),
+            AttributeInfo.objects.create(field_name="temperature"),
+        ]
+        layer.attribute_fields.add(*attributes)
+        admin = AttributeInfoAdmin(AttributeInfo, None)
+
+        with self.assertNumQueries(2):
+            queryset = list(
+                admin.get_queryset(RequestFactory().get("/")).filter(
+                    pk__in=[attribute.pk for attribute in attributes]
+                )
+            )
+        with self.assertNumQueries(0):
+            labels = [admin.get_associated_attribute_info_layers(obj) for obj in queryset]
+
+        self.assertEqual(labels, ["Attribute layer (1 layer)"] * 2)
 
 
 @override_settings(
