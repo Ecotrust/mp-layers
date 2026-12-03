@@ -573,6 +573,16 @@ const AdminLayerForm = (() => {
       return;
     }
 
+    if (arcgisRequestState.layerType !== currentLayerType || arcgisRequestState.url !== currentUrl) {
+      if (arcgisRequestState.xhr) {
+        arcgisRequestState.xhr.abort();
+        arcgisRequestState.xhr = null;
+      }
+      clear_arcgis_tables();
+      arcgisRequestState.layerType = currentLayerType;
+      arcgisRequestState.url = currentUrl;
+    }
+
     var url = currentUrl;
     var export_index = url.toLowerCase().indexOf('/export');
     if (export_index >= 0) {
@@ -637,8 +647,6 @@ const AdminLayerForm = (() => {
           $('div.field-box.field-minZoom').append(zoom_table_element);
 
           build_arcgis_fields_table(data.layers);
-          arcgisRequestState.layerType = currentLayerType;
-          arcgisRequestState.url = currentUrl;
         }
       })
     }
@@ -764,6 +772,7 @@ const AdminLayerForm = (() => {
 
     $('#id_url').blur(function() {
       AdminLayerForm.get_wms_capabilities();
+      AdminLayerForm.assign_field_values_from_source_technology();
     });
 
     $('#id_layerwms_set-0-wms_help').change(function() {
