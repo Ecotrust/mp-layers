@@ -1667,7 +1667,7 @@ class AttributeInfoAdmin(VersionAdmin):
             # Return the names of the associated layers if they exist
             return layers_text
     get_associated_attribute_info_layers.short_description = 'Layers'  # Sets column name
-    list_display = ('display_name', 'get_associated_attribute_info_layers', 'field_name', 'field_label', 'precision', 'order', 'preserve_format')
+    list_display = ('field_name', 'display_name', 'get_associated_attribute_info_layers', 'field_label', 'precision', 'order', 'preserve_format')
     search_fields = ('display_name', 'field_name', 'field_label')
     fieldsets = (
         (None, {

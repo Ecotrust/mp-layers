@@ -1526,7 +1526,9 @@ class AttributeInfo(models.Model):
         return unicode('{}'.format(self.display_name))
 
     def __str__(self):
-        return str(self.display_name)
+        if not self.display_name == None and self.display_name != "":
+            return f"{self.display_name} [AI-{self.pk}]"
+        return f"<NO RECORD NAME> ({self.field_name}) [AI-{self.pk}]"
 
     def resetCache(self):
         if self.pk is None:
