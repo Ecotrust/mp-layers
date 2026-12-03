@@ -7,9 +7,10 @@ from django.contrib.contenttypes.admin import GenericTabularInline
 from django.contrib.contenttypes.models import ContentType
 from django.conf import settings
 from django import forms
-from django.forms.models import inlineformset_factory
-from django.db import transaction
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Prefetch, Q
+from django.forms.models import inlineformset_factory
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import path, reverse
@@ -17,8 +18,8 @@ from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html
 from django.views.decorators.http import require_POST
-from import_export.admin import ImportExportMixin
 from import_export import resources, fields, widgets
+from import_export.admin import ImportExportMixin
 import nested_admin
 import os
 from queryset_sequence import QuerySetSequence
@@ -26,7 +27,7 @@ import requests
 from reversion.admin import VersionAdmin
 from .fixture_contract import validate_node_shape
 from .fixture_import import import_fixture_rows
-from .models import *
+from .models import * #Layer, Theme, MultilayerAssociation, MultilayerDimension, MultilayerDimensionValue
 
 # MP-Layers is meant to fully replace MP-Data-Manager, but several pieces are still
 #   needed for backward compatibility.
@@ -509,12 +510,10 @@ class LayerForm(forms.ModelForm):
     has_companion = forms.BooleanField(required=False)
     companion_layers = CompanionLayerChoiceField(queryset=Layer.all_objects.all(), required=False, widget = admin.widgets.FilteredSelectMultiple('companion layers', False))
     class Meta:
-        exclude = ('slug_name', "has_companion", "uuid")
+        exclude = ('slug_name', "has_companion", "uuid", "attribute_fields")
         model = Layer
         fields = '__all__'
         widgets = {
-            
-            'attribute_fields': admin.widgets.FilteredSelectMultiple('Attribute fields', False),
             'lookup_table': admin.widgets.FilteredSelectMultiple('Lookup table', False),
         }
     def clean(self):
@@ -1075,6 +1074,57 @@ def export_layer_details(self, request, queryset):
     return response
 
 
+class LayerAttributeInfoInline(nested_admin.NestedTabularInline):
+    model = Layer.attribute_fields.through
+    fk_name = "layer"
+    fields = ("attributeinfo", "field_name", "field_label", "order", "other_layers")
+    readonly_fields = ("field_name", "field_label", "order", "other_layers")
+    autocomplete_fields = ("attributeinfo",)
+    verbose_name = "Feature Reporting Attribute Field"
+    verbose_name_plural = "Feature Reporting Attribute Fields"
+    extra = 0
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        queryset = queryset.select_related("attributeinfo").order_by('attributeinfo__order')
+
+        # Prefetch layers, but we can't dynamically exclude by obj.layer_id here
+        # So we prefetch all layers and filter in Python
+        layers_prefetch = Prefetch(
+            'attributeinfo__layer_set',
+            queryset=Layer.all_objects.all().order_by('name')  # optional ordering
+        )
+        queryset = queryset.prefetch_related(layers_prefetch)
+        return queryset
+
+    def _attributeinfo_value(self, obj, field):
+        if obj is None or obj.attributeinfo_id is None:
+            return "-"
+        return getattr(obj.attributeinfo, field)
+
+    def field_name(self, obj):
+        return self._attributeinfo_value(obj, "field_name")
+    field_name.short_description = "Field name"
+
+    def field_label(self, obj):
+        return self._attributeinfo_value(obj, "field_label")
+    field_label.short_description = "Field label"
+
+    def order(self, obj):
+        return self._attributeinfo_value(obj, "order")
+    order.short_description = "Order"
+
+    def other_layers(self, obj):
+        if obj is None or obj.attributeinfo_id is None:
+            return "-"
+        layers = [
+            layer for layer in obj.attributeinfo.layer_set.all()
+            if layer.id != obj.layer_id
+        ]
+        return ", ".join(str(layer) for layer in layers)
+    other_layers.short_description = "Other layers"
+
+
 class LayerAdmin(ImportExportMixin, nested_admin.NestedModelAdmin, VersionAdmin):
     fixture_import_session_key = "layers.fixture_import_rows"
 
@@ -1196,7 +1246,7 @@ class LayerAdmin(ImportExportMixin, nested_admin.NestedModelAdmin, VersionAdmin)
     actions = [export_layer_details]
     
 
-    if getattr(settings, 'CATALOG_TECHNOLOGY', None) not in ['default', None]:
+    if getattr(settings, 'CATALOG_TECHNOLOGY', None) not in ['default', None, '']:
         # catalog_fields = ('catalog_name', 'catalog_id',)
         # catalog_fields = 'catalog_name'
         basic_fields = (
@@ -1263,19 +1313,6 @@ class LayerAdmin(ImportExportMixin, nested_admin.NestedModelAdmin, VersionAdmin)
             'classes': ('collapse',),
             'fields': ('utfurl',)
         }),
-        ('ATTRIBUTE REPORTING (Vector/Tile, ArcREST/Feature, and WMS)', {
-            'classes': ('collapse',),
-            'fields': (
-                'label_field',
-                (
-                    'attribute_event',
-                    'attribute_fields',
-                    'mouseover_field',
-                ),
-                # These fields are no longer used, but would have gone here.
-                # ('is_annotated', 'compress_display')
-            )
-        }),
         ('APPEARANCE', {
             'classes': ('collapse',),
             'fields': (
@@ -1284,10 +1321,16 @@ class LayerAdmin(ImportExportMixin, nested_admin.NestedModelAdmin, VersionAdmin)
                     'minZoom',
                     'maxZoom'
                 ),
+                'label_field',
             )
         }),
+        ('FEATURE REPORTING', {
+            'classes': ('feature-reporting',),
+            'description': "To control custom feature reporting behavior for this layer, you can override any Key/Value pair using the 'FEATURE REPORTING ATTRIBUTE FIELDS' section below. If no entries exist, the report will appear unmodified. If any entries exist, no report items will show unless explicitly addressed here.",
+            'fields': ()
+        })
     )
-    inlines = [ArcRESTInline, WMSInline, #XYZInline, 
+    inlines = [LayerAttributeInfoInline, ArcRESTInline, WMSInline, #XYZInline, 
         VectorInline, ArcRESTFeatureServerInline, NestedMultilayerDimensionInline,
         NestedMultilayerAssociationInline, LayerParentInline
     ]
@@ -1619,9 +1662,64 @@ class LookupInfoAdmin(VersionAdmin):
 #     list_display = ('parent_theme', 'content_type', 'object_id', 'order')
 #     form = ChildOrderForm
 
+class LayerInline(admin.TabularInline):
+    model = Layer.attribute_fields.through
+    fk_name = "attributeinfo"
+    fields = ("layer",)
+    autocomplete_fields = ("layer",)
+    verbose_name = "Related layer"
+    verbose_name_plural = "Related layers"
+    extra = 0
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "layer":
+            kwargs["queryset"] = Layer.all_objects.all()
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+
 class AttributeInfoAdmin(VersionAdmin):
-    list_display = ('display_name', 'field_name', 'field_label', 'precision', 'order', 'preserve_format')
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("layer_set")
+
+    def get_associated_attribute_info_layers(self, obj):
+            associated_layers = [x.name for x in obj.layer_set.all()]
+            layer_count = len(associated_layers)
+            layers_text = "; ".join(associated_layers)
+            if layer_count < 1:
+                layers_text = "(None)"
+            elif layer_count == 1:
+                layers_text += " (1 layer)"
+            else:
+                layers_text += " ({} layers)".format(layer_count)
+            
+            # Return the names of the associated layers if they exist
+            return layers_text
+    get_associated_attribute_info_layers.short_description = 'Layers'  # Sets column name
+    list_display = ('field_name', 'display_name', 'get_associated_attribute_info_layers', 'field_label', 'precision', 'order', 'preserve_format')
     search_fields = ('display_name', 'field_name', 'field_label')
+    fieldsets = (
+        (None, {
+            'fields': ('field_name', 'field_label', 'order', 'display_name', 'precision', 'preserve_format')
+        }),
+    )
+    inlines = [LayerInline]
+
+    def save_related(self, request, form, formsets, change):
+        obj = form.instance
+        layer_ids = set(
+            Layer.all_objects.filter(attribute_fields=obj).values_list("pk", flat=True)
+        )
+        super().save_related(request, form, formsets, change)
+        layer_ids.update(
+            Layer.all_objects.filter(attribute_fields=obj).values_list("pk", flat=True)
+        )
+
+        def invalidate_cache():
+            for layer in Layer.all_objects.filter(pk__in=layer_ids):
+                layer.resetCache()
+
+        transaction.on_commit(invalidate_cache)
+    
 
 admin.site.register(Theme, ThemeAdmin)
 admin.site.register(Layer, LayerAdmin)
