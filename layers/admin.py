@@ -7,9 +7,10 @@ from django.contrib.contenttypes.admin import GenericTabularInline
 from django.contrib.contenttypes.models import ContentType
 from django.conf import settings
 from django import forms
-from django.forms.models import inlineformset_factory
-from django.db import transaction
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Prefetch, Q
+from django.forms.models import inlineformset_factory
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import path, reverse
@@ -17,8 +18,8 @@ from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html
 from django.views.decorators.http import require_POST
-from import_export.admin import ImportExportMixin
 from import_export import resources, fields, widgets
+from import_export.admin import ImportExportMixin
 import nested_admin
 import os
 from queryset_sequence import QuerySetSequence
@@ -26,7 +27,7 @@ import requests
 from reversion.admin import VersionAdmin
 from .fixture_contract import validate_node_shape
 from .fixture_import import import_fixture_rows
-from .models import *
+from .models import * #Layer, Theme, MultilayerAssociation, MultilayerDimension, MultilayerDimensionValue
 
 # MP-Layers is meant to fully replace MP-Data-Manager, but several pieces are still
 #   needed for backward compatibility.
@@ -1073,7 +1074,17 @@ class LayerAttributeInfoInline(nested_admin.NestedTabularInline):
     extra = 0
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("attributeinfo").order_by('attributeinfo__order')
+        queryset = super().get_queryset(request)
+        queryset = queryset.select_related("attributeinfo").order_by('attributeinfo__order')
+
+        # Prefetch layers, but we can't dynamically exclude by obj.layer_id here
+        # So we prefetch all layers and filter in Python
+        layers_prefetch = Prefetch(
+            'attributeinfo__layer_set',
+            queryset=Layer.all_objects.all().order_by('name')  # optional ordering
+        )
+        queryset = queryset.prefetch_related(layers_prefetch)
+        return queryset
 
     def _attributeinfo_value(self, obj, field):
         if obj is None or obj.attributeinfo_id is None:
@@ -1095,7 +1106,10 @@ class LayerAttributeInfoInline(nested_admin.NestedTabularInline):
     def other_layers(self, obj):
         if obj is None or obj.attributeinfo_id is None:
             return "-"
-        layers = obj.attributeinfo.layer_set.exclude(id=obj.layer_id)
+        layers = [
+            layer for layer in obj.attributeinfo.layer_set.all()
+            if layer.id != obj.layer_id
+        ]
         return ", ".join(str(layer) for layer in layers)
     other_layers.short_description = "Other layers"
 
