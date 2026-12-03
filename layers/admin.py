@@ -1296,6 +1296,7 @@ class LayerAdmin(ImportExportMixin, nested_admin.NestedModelAdmin, VersionAdmin)
                     'minZoom',
                     'maxZoom'
                 ),
+                'label_field',
             )
         }),
         ('FEATURE REPORTING', {

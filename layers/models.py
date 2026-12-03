@@ -689,7 +689,7 @@ class Layer(ChildType, SiteFlags):
     ######################################################
     #                  Attribute Reporting               #
     ######################################################
-    label_field = models.CharField(max_length=255, blank=True, null=True, help_text="Which field should be used for labels and feature identification in reports?")
+    label_field = models.CharField(max_length=255, blank=True, null=True, verbose_name="Label Source Field", help_text="Which field should be used for labels and feature identification in reports?")
     #geojson javascript attribution
     EVENT_CHOICES = (
         ('click', 'click'),
