@@ -625,14 +625,23 @@ const AdminLayerForm = (() => {
    */
   const build_arcgis_fields_table = function (arcgis_layers) {
     var selected_ids = [];
-    $('input[name$="arcgis_layers"]').each(function () {
-      $.each(($(this).val() || '').split(','), function (index, id) {
-        id = id.trim();
-        if (id.length > 0 && selected_ids.indexOf(id) < 0) {
-          selected_ids.push(id);
-        }
+    var inlinePrefixByType = {
+      ArcRest: 'layerarcrest_set',
+      ArcFeatureServer: 'layerarcfeatureservice_set'
+    };
+    var inlinePrefix = inlinePrefixByType[$('#id_layer_type').val()];
+
+    if (inlinePrefix) {
+      // $('input[name$="arcgis_layers"]').each(function () {
+      $(`input[name^="${inlinePrefix}-"][name$="-arcgis_layers"]`).each(function () {
+        $.each(($(this).val() || '').split(','), function (index, id) {
+          id = id.trim();
+          if (id.length > 0 && selected_ids.indexOf(id) < 0) {
+            selected_ids.push(id);
+          }
+        });
       });
-    });
+    }
     var report_layers = $.grep(arcgis_layers || [], function (layer) {
       return selected_ids.length == 0 || selected_ids.indexOf(layer.id.toString()) >= 0;
     });
